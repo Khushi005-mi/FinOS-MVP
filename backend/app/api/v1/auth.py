@@ -40,7 +40,11 @@ async def signup(payload: SignupRequest, db: AsyncSession = Depends(get_db)):
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=400, detail="Email already registered")
 
-    org = OrganizationModel(name=payload.organization_name)
+    # Defensively support company_name, organization_name, or fallback
+    org_title = getattr(payload, 'organization_name', None) or getattr(payload, 'company_name', None) or "My Organization"
+    user_role = getattr(payload, 'role', None) or "finance_user"
+
+    org = OrganizationModel(name=org_title)
     db.add(org)
     await db.commit()
     await db.refresh(org)
@@ -51,7 +55,7 @@ async def signup(payload: SignupRequest, db: AsyncSession = Depends(get_db)):
         email=payload.email,
         password_hash=hashed_pwd,
         hashed_password=hashed_pwd,
-        role=payload.role,
+        role=user_role,
         is_active=True
     )
     db.add(user)

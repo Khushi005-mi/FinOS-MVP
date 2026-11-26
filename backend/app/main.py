@@ -6,6 +6,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.config import settings
+import os
+from app.core.security_middleware import RateLimitMiddleware, SecurityHeadersMiddleware
 from app.api.router import api_router
 
 # Configure structured JSON logging
@@ -25,11 +27,13 @@ app = FastAPI(
 # 1. Production CORS Middleware
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[o.strip() for o in os.environ.get("CORS_ORIGINS", "http://localhost:3000,http://localhost:3001").split(",") if o.strip()],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(SecurityHeadersMiddleware)
+app.add_middleware(RateLimitMiddleware)
 
 # 2. Request Correlation ID & Logging Middleware
 @app.middleware("http")
@@ -51,9 +55,19 @@ async def add_request_id_and_logging(request: Request, call_next):
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     logger.error(f"Unhandled exception on {request.url.path}: {str(exc)}", exc_info=True)
+    origin = request.headers.get("origin", "*")
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-        content={"detail": "Internal server error. Our engineering team has been notified."},
+        content={
+            "detail": "Internal server error. Our engineering team has been notified.",
+            "error_summary": str(exc)
+        },
+        headers={
+            "Access-Control-Allow-Origin": origin,
+            "Access-Control-Allow-Credentials": "true",
+            "Access-Control-Allow-Methods": "*",
+            "Access-Control-Allow-Headers": "*",
+        }
     )
 
 # 4. Root Welcome Route
