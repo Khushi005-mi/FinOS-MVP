@@ -5,17 +5,24 @@ from sqlalchemy import text
 from app.core.config import settings
 from app.db.base import Base
 
-# 1. Initialize Engine
+# Configure SSL for remote hosts (e.g. Render PostgreSQL)
+db_url = str(settings.DATABASE_URL)
+connect_args = {}
+if "localhost" not in db_url and "127.0.0.1" not in db_url:
+    connect_args["ssl"] = "require"
+
+# 1. Initialize Engine with SSL support
 engine = create_async_engine(
-    settings.DATABASE_URL,
+    db_url,
     echo=False,
     future=True,
     pool_pre_ping=True,
     pool_size=10,
-    max_overflow=20
+    max_overflow=20,
+    connect_args=connect_args
 )
 
-# 2. Universal Sessionmaker (exported under all common aliases)
+# 2. Universal Sessionmaker
 AsyncSessionLocal = async_sessionmaker(
     bind=engine,
     class_=AsyncSession,
@@ -41,11 +48,12 @@ async def get_db() -> AsyncSession:
 
 @asynccontextmanager
 async def get_tenant_db(organization_id: str = "00000000-0000-0000-0000-000000000001") -> AsyncSession:
-    """Async context manager supporting `async with get_tenant_db(...) as db:`."""
+    """Async context manager supporting tenant-bound sessions."""
     async with AsyncSessionLocal() as session:
         try:
             await session.execute(
-                text(f"SET LOCAL app.current_org_id = '{organization_id}';")
+                text("SELECT set_config('app.current_org_id', :oid, true)"),
+                {"oid": str(organization_id)},
             )
             yield session
             await session.commit()
@@ -64,6 +72,6 @@ def init_models():
     import app.models.discrepancy
     import app.models.audit
     import app.models.cash
-import app.models.background_job
+    import app.models.background_job
 
 init_models()
